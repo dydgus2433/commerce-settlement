@@ -1,5 +1,7 @@
 package com.yonghyun.commerce_settle.domain.entity;
 
+import com.yonghyun.commerce_settle.domain.settlement.VatCalculator;
+import com.yonghyun.commerce_settle.domain.settlement.VatCalculator.VatSplit;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -45,6 +47,31 @@ public class Order {
 	@Column(nullable = false)
 	private long totalAmount;
 
+	/**
+	 * 주문 생성 시점의 과세 품목 합계(부가세 포함) 스냅샷.
+	 * 환불 시 매출 인식과 동일한 금액을 역분개하고, 추후 세율·반올림 정책 변경에도 과거 정산을 불변 유지한다.
+	 */
+	@Column(nullable = false, updatable = false)
+	private long taxableAmount;
+
+	/**
+	 * 주문 생성 시점의 과세 공급가액 스냅샷({@code taxableAmount - taxableVatAmount}).
+	 */
+	@Column(nullable = false, updatable = false)
+	private long taxableSupplyAmount;
+
+	/**
+	 * 주문 생성 시점의 과세 부가세 스냅샷({@code roundHalfUp(taxableAmount / 11)}).
+	 */
+	@Column(nullable = false, updatable = false)
+	private long taxableVatAmount;
+
+	/**
+	 * 주문 생성 시점의 면세 품목 합계 스냅샷(부가세 0원, 공급가액과 동일).
+	 */
+	@Column(nullable = false, updatable = false)
+	private long taxFreeAmount;
+
 	@Column(nullable = false, updatable = false)
 	private LocalDateTime orderedAt;
 
@@ -68,18 +95,30 @@ public class Order {
 			throw new IllegalArgumentException("주문에는 최소 1개 이상의 주문상품이 포함되어야 합니다.");
 		}
 
-		long sum = 0L;
+		long taxableSum = 0L;
+		long taxFreeSum = 0L;
 		for (OrderItem item : orderItems) {
 			if (item == null) {
 				throw new IllegalArgumentException("주문상품 항목은 null일 수 없습니다.");
 			}
 			item.assignOrder(this);
 			this.items.add(item);
-			sum = Math.addExact(sum, item.getLineAmount());
+			long lineAmount = item.getLineAmount();
+			if (item.getTaxType() == TaxType.TAXABLE) {
+				taxableSum = Math.addExact(taxableSum, lineAmount);
+			} else {
+				taxFreeSum = Math.addExact(taxFreeSum, lineAmount);
+			}
 		}
 
+		VatSplit taxableVatSplit = VatCalculator.split(TaxType.TAXABLE, taxableSum);
+
 		this.status = OrderStatus.PAID;
-		this.totalAmount = sum;
+		this.taxableAmount = taxableSum;
+		this.taxableSupplyAmount = taxableVatSplit.supplyAmount();
+		this.taxableVatAmount = taxableVatSplit.vatAmount();
+		this.taxFreeAmount = taxFreeSum;
+		this.totalAmount = Math.addExact(taxableSum, taxFreeSum);
 		this.orderedAt = LocalDateTime.now(clock);
 	}
 
@@ -113,6 +152,14 @@ public class Order {
 		status.assertCanTransitionTo(OrderStatus.REFUNDED);
 		this.status = OrderStatus.REFUNDED;
 		this.refundedAt = LocalDateTime.now(clock);
+	}
+
+	public boolean hasTaxableAmount() {
+		return taxableAmount > 0L;
+	}
+
+	public boolean hasTaxFreeAmount() {
+		return taxFreeAmount > 0L;
 	}
 
 	public List<OrderItem> getItems() {

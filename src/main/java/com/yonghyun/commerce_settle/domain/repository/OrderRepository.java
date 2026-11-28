@@ -17,8 +17,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 	Optional<Order> findByIdWithItems(@Param("id") Long id);
 
 	@Query("""
-		select distinct o from Order o
-		join fetch o.items
+		select o from Order o
 		where o.deliveredAt >= :startInclusive and o.deliveredAt < :endExclusive
 		order by o.id asc
 		""")
@@ -28,8 +27,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 	);
 
 	@Query("""
-		select distinct o from Order o
-		join fetch o.items
+		select o from Order o
 		where o.refundedAt >= :startInclusive and o.refundedAt < :endExclusive
 		order by o.id asc
 		""")

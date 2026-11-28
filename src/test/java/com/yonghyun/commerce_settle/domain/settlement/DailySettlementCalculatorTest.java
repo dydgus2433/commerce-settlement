@@ -1,17 +1,20 @@
 package com.yonghyun.commerce_settle.domain.settlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.yonghyun.commerce_settle.config.TimeConfig;
 import com.yonghyun.commerce_settle.domain.entity.Order;
 import com.yonghyun.commerce_settle.domain.entity.OrderItem;
 import com.yonghyun.commerce_settle.domain.entity.Product;
 import com.yonghyun.commerce_settle.domain.entity.TaxType;
+import com.yonghyun.commerce_settle.domain.settlement.VatCalculator.VatSplit;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -261,8 +264,9 @@ class DailySettlementCalculatorTest {
 		// 11/27: 아직 배송완료 없음 → 0원
 		assertEmptySettlement(calculator.calculate(LocalDate.of(2026, 11, 27), allOrders));
 
-		// 11/28: 주문1(과세 50,000 + 면세 20,000) + 주문2(과세 100,000) 인식
-		// 과세 순매출 150,000 → 부가세 round(150000/11=13636.36) = 13,636, 공급가액 136,364
+		// 11/28: 주문1(과세 50,000 → 공급 45,455 / 부가세 4,545, 면세 20,000)
+		//      + 주문2(과세 100,000 → 공급 90,909 / 부가세 9,091)
+		// 주문 단위 과세 합계: 순매출 150,000, 공급가액 45,455 + 90,909 = 136,364, 부가세 4,545 + 9,091 = 13,636
 		// 면세 순매출 20,000 → 부가세 0, 공급가액 20,000
 		DailySettlement nov28 = calculator.calculate(LocalDate.of(2026, 11, 28), allOrders);
 		assertThat(nov28.recognizedOrderCount()).isEqualTo(2);
@@ -281,8 +285,7 @@ class DailySettlementCalculatorTest {
 		assertThat(nov28.totalSupplyAmount()).isEqualTo(156_364L);
 		assertThat(nov28.totalVatAmount()).isEqualTo(13_636L);
 
-		// 11/29: 주문4(면세 +40,000) 인식, 주문2(과세 -100,000) 환불 차감
-		// 과세 순매출 -100,000 → 부가세 round(-100000/11=-9090.90) = -9,091, 공급가액 -90,909
+		// 11/29: 주문4(면세 +40,000) 인식, 주문2(과세 -100,000, 스냅샷 공급 -90,909 / 부가세 -9,091) 환불 역분개
 		// 면세 순매출 +40,000 → 부가세 0, 공급가액 40,000
 		// 합계 순매출 -60,000, 공급가액 -50,909, 부가세 -9,091 (-50,909 + -9,091 == -60,000)
 		DailySettlement nov29 = calculator.calculate(LocalDate.of(2026, 11, 29), allOrders);
@@ -300,6 +303,137 @@ class DailySettlementCalculatorTest {
 		assertThat(nov29.totalSupplyAmount()).isEqualTo(-50_909L);
 		assertThat(nov29.totalVatAmount()).isEqualTo(-9_091L);
 		assertThat(nov29.totalSupplyAmount() + nov29.totalVatAmount()).isEqualTo(nov29.totalNetSalesAmount());
+	}
+
+	@Test
+	@DisplayName("과세 10원짜리 주문 6건은 주문 단위 부가세 합(6원)이 일 합계 1/11(5원)과 1원 다르게 집계된다")
+	void perOrderVatRoundingDiffersFromDailyTotalVat() {
+		Product tenWonTaxable = new Product("10원 과세 상품", 10L, TaxType.TAXABLE);
+
+		List<Order> orders = new ArrayList<>();
+		for (int i = 0; i < 6; i++) {
+			Order order = Order.create(List.of(OrderItem.from(tenWonTaxable, 1)), kstClock("2026-11-27T10:00:00"));
+			order.ship(kstClock("2026-11-27T15:00:00"));
+			order.deliver(kstClock("2026-11-28T12:00:00"));
+			// 각 주문 스냅샷: 10 / 11 = 0.909... → vat = 1원, supply = 9원
+			assertThat(order.getTaxableSupplyAmount()).isEqualTo(9L);
+			assertThat(order.getTaxableVatAmount()).isEqualTo(1L);
+			assertThat(order.getTaxableSupplyAmount() + order.getTaxableVatAmount()).isEqualTo(10L);
+			orders.add(order);
+		}
+
+		DailySettlement settlement = calculator.calculate(LocalDate.of(2026, 11, 28), orders);
+
+		// 주문 단위 합: supply = 9 × 6 = 54원, vat = 1 × 6 = 6원
+		assertThat(settlement.recognizedOrderCount()).isEqualTo(6);
+		assertThat(settlement.taxable().netSalesAmount()).isEqualTo(60L);
+		assertThat(settlement.taxable().supplyAmount()).isEqualTo(54L);
+		assertThat(settlement.taxable().vatAmount()).isEqualTo(6L);
+		assertThat(settlement.totalSupplyAmount()).isEqualTo(54L);
+		assertThat(settlement.totalVatAmount()).isEqualTo(6L);
+		// 항등식 검증: supplyAmount + vatAmount == taxableNetSalesAmount
+		assertThat(settlement.taxable().supplyAmount() + settlement.taxable().vatAmount())
+			.isEqualTo(settlement.taxable().netSalesAmount());
+
+		// 구 일 합계 1/11 방식(60 / 11 = 5.45... → vat = 5원, supply = 55원)과 정확히 1원 차이임을 직접 입증
+		VatSplit dailySumSplit = VatCalculator.split(TaxType.TAXABLE, 60L);
+		assertThat(dailySumSplit.supplyAmount()).isEqualTo(55L);
+		assertThat(dailySumSplit.vatAmount()).isEqualTo(5L);
+		assertThat(settlement.taxable().vatAmount() - dailySumSplit.vatAmount()).isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("다른 날 환불 시 주문 스냅샷과 동일한 공급가액·부가세가 역분개되어 다른 주문과 섞여도 다일간 누계가 정확히 일치한다")
+	void crossDayRefundReversesExactOrderSnapshotEvenWhenMixedWithOtherDeliveries() {
+		Product tenWonTaxable = new Product("10원 과세 상품", 10L, TaxType.TAXABLE);
+		Product fiveWonTaxable = new Product("5원 과세 상품", 5L, TaxType.TAXABLE);
+
+		// 주문A: 11/28 배송완료 (10원 → supply 9, vat 1), 유지
+		Order keptOrder = Order.create(List.of(OrderItem.from(tenWonTaxable, 1)), kstClock("2026-11-27T10:00:00"));
+		keptOrder.ship(kstClock("2026-11-27T12:00:00"));
+		keptOrder.deliver(kstClock("2026-11-28T10:00:00"));
+
+		// 주문B: 11/28 배송완료 (10원 → supply 9, vat 1) → 11/29 환불 (역분개: -9, -1)
+		Order refundedOrder = Order.create(List.of(OrderItem.from(tenWonTaxable, 1)), kstClock("2026-11-27T10:00:00"));
+		refundedOrder.ship(kstClock("2026-11-27T12:00:00"));
+		refundedOrder.deliver(kstClock("2026-11-28T11:00:00"));
+		refundedOrder.refund(kstClock("2026-11-29T15:00:00"));
+
+		// 주문C: 11/29 배송완료 (5원 → 5/11=0.454... → supply 5, vat 0)
+		Order smallOrderOnRefundDay = Order.create(List.of(OrderItem.from(fiveWonTaxable, 1)), kstClock("2026-11-28T10:00:00"));
+		smallOrderOnRefundDay.ship(kstClock("2026-11-28T12:00:00"));
+		smallOrderOnRefundDay.deliver(kstClock("2026-11-29T11:00:00"));
+
+		List<Order> orders = List.of(keptOrder, refundedOrder, smallOrderOnRefundDay);
+
+		DailySettlement nov28 = calculator.calculate(LocalDate.of(2026, 11, 28), orders);
+		DailySettlement nov29 = calculator.calculate(LocalDate.of(2026, 11, 29), orders);
+
+		// 11/28: 주문A + 주문B = 순매출 20원, 공급가액 18원, 부가세 2원
+		assertThat(nov28.taxable().netSalesAmount()).isEqualTo(20L);
+		assertThat(nov28.taxable().supplyAmount()).isEqualTo(18L);
+		assertThat(nov28.taxable().vatAmount()).isEqualTo(2L);
+
+		// 11/29: 주문C(+5, 공급 +5, 부가세 0) + 주문B 환불(-10, 공급 -9, 부가세 -1)
+		// → 순매출 -5원, 공급가액 -4원, 부가세 -1원 (일 합계 -5/11이었다면 부가세 0원으로 1원 오차 발생!)
+		assertThat(nov29.taxable().salesAmount()).isEqualTo(5L);
+		assertThat(nov29.taxable().refundAmount()).isEqualTo(10L);
+		assertThat(nov29.taxable().netSalesAmount()).isEqualTo(-5L);
+		assertThat(nov29.taxable().supplyAmount()).isEqualTo(-4L);
+		assertThat(nov29.taxable().vatAmount()).isEqualTo(-1L);
+		assertThat(nov29.taxable().supplyAmount() + nov29.taxable().vatAmount())
+			.isEqualTo(nov29.taxable().netSalesAmount());
+
+		// 이틀 누계는 환불되지 않은 주문A(9/1) + 주문C(5/0) 스냅샷 합(14/1)과 정확히 일치한다
+		assertThat(nov28.taxable().supplyAmount() + nov29.taxable().supplyAmount())
+			.isEqualTo(keptOrder.getTaxableSupplyAmount() + smallOrderOnRefundDay.getTaxableSupplyAmount());
+		assertThat(nov28.taxable().vatAmount() + nov29.taxable().vatAmount())
+			.isEqualTo(keptOrder.getTaxableVatAmount() + smallOrderOnRefundDay.getTaxableVatAmount());
+	}
+
+	@Test
+	@DisplayName("반올림이 발생하는 과세·면세 혼합 주문도 같은 날 배송완료·환불되면 공급가액·부가세·순매출이 정확히 0원으로 상계된다")
+	void sameDayMixedTaxOrderDeliveryAndRefundNetsToZero() {
+		Product taxableItem = new Product("10원 과세 상품", 10L, TaxType.TAXABLE);
+		Product taxFreeItem = new Product("25원 면세 상품", 25L, TaxType.TAX_FREE);
+
+		Order order = Order.create(List.of(
+			OrderItem.from(taxableItem, 1),
+			OrderItem.from(taxFreeItem, 1)
+		), kstClock("2026-11-27T09:00:00"));
+		order.ship(kstClock("2026-11-27T18:00:00"));
+		order.deliver(kstClock("2026-11-28T10:00:00"));
+		order.refund(kstClock("2026-11-28T17:00:00"));
+
+		DailySettlement settlement = calculator.calculate(LocalDate.of(2026, 11, 28), List.of(order));
+
+		assertThat(settlement.recognizedOrderCount()).isEqualTo(1);
+		assertThat(settlement.refundedOrderCount()).isEqualTo(1);
+		assertThat(settlement.taxable().salesAmount()).isEqualTo(10L);
+		assertThat(settlement.taxable().refundAmount()).isEqualTo(10L);
+		assertThat(settlement.taxable().netSalesAmount()).isZero();
+		assertThat(settlement.taxable().supplyAmount()).isZero();
+		assertThat(settlement.taxable().vatAmount()).isZero();
+		assertThat(settlement.taxFree().salesAmount()).isEqualTo(25L);
+		assertThat(settlement.taxFree().refundAmount()).isEqualTo(25L);
+		assertThat(settlement.taxFree().netSalesAmount()).isZero();
+		assertThat(settlement.taxFree().supplyAmount()).isZero();
+		assertThat(settlement.taxFree().vatAmount()).isZero();
+		assertThat(settlement.totalNetSalesAmount()).isZero();
+		assertThat(settlement.totalSupplyAmount()).isZero();
+		assertThat(settlement.totalVatAmount()).isZero();
+	}
+
+	@Test
+	@DisplayName("TaxTypeSettlement는 공급가액 + 부가세 == 순매출 항등식이나 면세 부가세 0원 불변식을 위반하면 예외를 던진다")
+	void taxTypeSettlementEnforcesIdentityAndTaxFreeZeroVatInvariant() {
+		assertThatThrownBy(() -> TaxTypeSettlement.of(TaxType.TAXABLE, 1, 0, 100L, 0L, 90L, 9L))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("일치");
+
+		assertThatThrownBy(() -> TaxTypeSettlement.of(TaxType.TAX_FREE, 1, 0, 100L, 0L, 91L, 9L))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("0원");
 	}
 
 	private static Clock kstClock(String localDateTimeIso) {
