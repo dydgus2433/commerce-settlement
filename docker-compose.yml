@@ -1,0 +1,14 @@
+# Portfolio demo: run the app container locally or on a single EC2 host.
+# Does not create AWS resources. See docs/DEPLOY_AWS.md.
+
+services:
+  app:
+    build: .
+    image: commerce-settle:local
+    ports:
+      - "8080:8080"
+    environment:
+      # H2 in-memory (default app config). Override when adding Redis/external DB.
+      SPRING_APPLICATION_NAME: commerce-settle
+      SETTLEMENT_BATCH_SCHEDULE_ENABLED: "true"
+    restart: unless-stopped

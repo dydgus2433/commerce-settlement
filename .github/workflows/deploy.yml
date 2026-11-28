@@ -1,0 +1,61 @@
+name: Deploy (manual)
+
+# Manual only. Does not run on push/PR. Deploys nothing unless Secrets exist
+# AND the workflow input confirm is exactly "deploy". Even then, steps are
+# placeholders — real AWS deploy waits for user confirmation (see docs/DEPLOY_AWS.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy" to run deploy placeholders; anything else = dry-run exit'
+        required: true
+        default: dry-run
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required Secrets
+        id: secrets
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          missing=0
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION EC2_HOST EC2_SSH_KEY; do
+            eval "value=\${$name}"
+            if [ -z "$value" ]; then
+              echo "::warning::Missing GitHub Secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -eq 1 ]; then
+            echo "required_missing=true" >> "$GITHUB_OUTPUT"
+            echo "Required Secrets are missing — exiting early without deploy."
+          else
+            echo "required_missing=false" >> "$GITHUB_OUTPUT"
+            echo "All required Secret names are present (values not logged)."
+          fi
+
+      - name: Exit early when Secrets missing
+        if: steps.secrets.outputs.required_missing == 'true'
+        run: |
+          echo "No deploy. Configure Secrets listed in docs/DEPLOY_AWS.md, then re-run."
+          exit 0
+
+      - name: Dry-run guard (default)
+        if: github.event.inputs.confirm != 'deploy'
+        run: |
+          echo "confirm='${{ github.event.inputs.confirm }}' — dry-run only, no deploy."
+          echo "Re-run with confirm=deploy after AWS account and Secrets are ready."
+          exit 0
+
+      - name: Deploy placeholder (no AWS calls)
+        if: github.event.inputs.confirm == 'deploy'
+        run: |
+          echo "Placeholder only — this workflow intentionally does not create AWS resources"
+          echo "or SSH/deploy to a host. Follow docs/DEPLOY_AWS.md after user confirmation."
