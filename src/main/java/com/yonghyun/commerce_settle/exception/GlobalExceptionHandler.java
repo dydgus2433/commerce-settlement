@@ -73,4 +73,12 @@ public class GlobalExceptionHandler {
 		return ResponseEntity.status(HttpStatus.CONFLICT)
 			.body(ErrorResponse.of("ILLEGAL_STATUS_TRANSITION", ex.getMessage()));
 	}
+
+	@ExceptionHandler(SettlementBatchExecutionException.class)
+	public ResponseEntity<ErrorResponse> handleSettlementBatchExecutionException(
+		SettlementBatchExecutionException ex
+	) {
+		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+			.body(ErrorResponse.of("BATCH_EXECUTION_FAILED", ex.getMessage()));
+	}
 }

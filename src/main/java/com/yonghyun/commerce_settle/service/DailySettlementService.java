@@ -4,7 +4,6 @@ import com.yonghyun.commerce_settle.domain.entity.Order;
 import com.yonghyun.commerce_settle.domain.repository.OrderRepository;
 import com.yonghyun.commerce_settle.domain.settlement.DailySettlement;
 import com.yonghyun.commerce_settle.domain.settlement.DailySettlementCalculator;
-import com.yonghyun.commerce_settle.dto.DailySettlementResponse;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -16,10 +15,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 일 단위 정산 집계 및 조회 서비스.
+ * 일 단위 정산 집계 도메인 서비스(정산 규칙의 단일 진실 공급원).
  *
- * <p>4단계 일 배치 잡은 {@link #aggregate(LocalDate)} 또는 {@link #aggregateYesterday()}를
- * 그대로 호출해 정산 결과를 얻고, 대상일 기준 멱등 재집계(upsert)에 활용할 수 있다.
+ * <p>4단계 일 정산 배치 Step({@code DailySettlementTasklet})이 {@link #aggregate(LocalDate)}를
+ * 직접 호출해 정산 결과를 계산하고 {@code daily_settlement_records}에 멱등 영속화(upsert)한다.
+ * 저장된 결과 조회는 {@link DailySettlementQueryService}가 담당한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -55,12 +55,5 @@ public class DailySettlementService {
 	public DailySettlement aggregateYesterday() {
 		LocalDate yesterday = LocalDate.now(clock).minusDays(1);
 		return aggregate(yesterday);
-	}
-
-	/**
-	 * 지정한 정산 기준일의 일 정산 조회 API 응답 DTO를 반환한다.
-	 */
-	public DailySettlementResponse getDailySettlement(LocalDate settlementDate) {
-		return DailySettlementResponse.from(aggregate(settlementDate));
 	}
 }
