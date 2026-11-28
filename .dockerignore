@@ -1,0 +1,17 @@
+.git
+.github
+.gradle
+build
+out
+bin
+.idea
+.vscode
+*.iml
+*.iws
+*.ipr
+HELP.md
+docs
+**/.DS_Store
+**/Thumbs.db
+*.md
+!gradle/wrapper/gradle-wrapper.jar

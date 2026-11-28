@@ -7,5 +7,5 @@
   - [x] 리팩터링: 주문 단위 부가세 계산 및 `Order` 스냅샷 저장(`taxableAmount`, `taxableSupplyAmount`, `taxableVatAmount`, `taxFreeAmount`), 일 정산은 주문 스냅샷 합(+배송완료 / -환불 역분개)으로 집계 (11/29)
 - [x] 4단계. 일 배치 매출 집계 (11/29)
 - [ ] 5단계. Redis 캐시 (12월 4주)
-- [ ] 6단계. GitHub Actions 테스트 자동화, AWS 배포 (1월 1~2주)
+- [ ] 6단계. GitHub Actions 테스트 자동화, AWS 배포 준비 (CI·Docker·문서; 실배포는 사용자 확인 후)
 - [ ] 7단계. README 정리, GitHub 프로필 고정 (1월 3주)
