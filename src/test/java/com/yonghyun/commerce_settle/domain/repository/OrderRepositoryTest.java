@@ -71,10 +71,20 @@ class OrderRepositoryTest {
 		entityManager.flush();
 		entityManager.clear();
 
-		// 주문 재조회 시 기존 스냅샷 유지 검증
+		// 주문 재조회 시 기존 품목 스냅샷 및 주문 단위 과세·공급가액·부가세·면세 스냅샷 유지 검증
+		// 과세 머그컵 12,000 × 2 = 24,000원 → vat = round(24000/11 = 2181.81...) = 2,182원, supply = 21,818원
+		// 면세 도서 32,000 × 1 = 32,000원 → vat = 0원
 		Order foundOrder = orderRepository.findByIdWithItems(savedOrder.getId()).orElseThrow();
 		assertThat(foundOrder.getStatus()).isEqualTo(OrderStatus.PAID);
 		assertThat(foundOrder.getTotalAmount()).isEqualTo(56_000L);
+		assertThat(foundOrder.getTaxableAmount()).isEqualTo(24_000L);
+		assertThat(foundOrder.getTaxableSupplyAmount()).isEqualTo(21_818L);
+		assertThat(foundOrder.getTaxableVatAmount()).isEqualTo(2_182L);
+		assertThat(foundOrder.getTaxFreeAmount()).isEqualTo(32_000L);
+		assertThat(foundOrder.getTaxableSupplyAmount() + foundOrder.getTaxableVatAmount())
+			.isEqualTo(foundOrder.getTaxableAmount());
+		assertThat(foundOrder.getTaxableAmount() + foundOrder.getTaxFreeAmount())
+			.isEqualTo(foundOrder.getTotalAmount());
 		assertThat(foundOrder.getItems()).hasSize(2);
 
 		OrderItem bookItem = foundOrder.getItems().stream()
@@ -85,6 +95,43 @@ class OrderRepositoryTest {
 		assertThat(bookItem.getUnitPrice()).isEqualTo(32_000L);
 		assertThat(bookItem.getTaxType()).isEqualTo(TaxType.TAX_FREE);
 		assertThat(bookItem.getQuantity()).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("배송완료·환불 기간 조회 시 주문 스냅샷 컬럼이 정확히 영속화되어 복원된다")
+	void settlementQueriesRestorePersistedOrderVatSnapshotColumns() {
+		Product taxableTenWon = productRepository.save(new Product("소액 과세 상품", 10L, TaxType.TAXABLE));
+		Product taxFreeItem = productRepository.save(new Product("소액 면세 상품", 20L, TaxType.TAX_FREE));
+
+		Order order = Order.create(List.of(
+			OrderItem.from(taxableTenWon, 1),
+			OrderItem.from(taxFreeItem, 1)
+		), CLOCK);
+		order.ship(Clock.fixed(Instant.parse("2026-11-28T01:00:00Z"), ZoneId.of("Asia/Seoul")));
+		order.deliver(Clock.fixed(Instant.parse("2026-11-28T03:00:00Z"), ZoneId.of("Asia/Seoul")));
+		order.refund(Clock.fixed(Instant.parse("2026-11-29T03:00:00Z"), ZoneId.of("Asia/Seoul")));
+		orderRepository.save(order);
+		entityManager.flush();
+		entityManager.clear();
+
+		List<Order> delivered = orderRepository.findDeliveredOrdersBetween(
+			java.time.LocalDate.of(2026, 11, 28).atStartOfDay(),
+			java.time.LocalDate.of(2026, 11, 29).atStartOfDay()
+		);
+		List<Order> refunded = orderRepository.findRefundedOrdersBetween(
+			java.time.LocalDate.of(2026, 11, 29).atStartOfDay(),
+			java.time.LocalDate.of(2026, 11, 30).atStartOfDay()
+		);
+
+		assertThat(delivered).hasSize(1);
+		assertThat(refunded).hasSize(1);
+		for (Order persisted : List.of(delivered.getFirst(), refunded.getFirst())) {
+			assertThat(persisted.getTotalAmount()).isEqualTo(30L);
+			assertThat(persisted.getTaxableAmount()).isEqualTo(10L);
+			assertThat(persisted.getTaxableSupplyAmount()).isEqualTo(9L);
+			assertThat(persisted.getTaxableVatAmount()).isEqualTo(1L);
+			assertThat(persisted.getTaxFreeAmount()).isEqualTo(20L);
+		}
 	}
 
 	@Test

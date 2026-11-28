@@ -138,6 +138,46 @@ class SettlementApiTest {
 	}
 
 	@Test
+	@DisplayName("GET /api/settlements/daily 는 과세 10원 주문 6건을 일 합계 1/11(55/5)이 아닌 주문 단위 스냅샷 합(54/6)과 환불 역분개(-9/-1)로 반환한다")
+	void getDailySettlementReturnsPerOrderVatSumAndExactRefundReversal() throws Exception {
+		Product tenWonTaxable = productRepository.save(new Product("10원 과세 상품", 10L, TaxType.TAXABLE));
+
+		for (int i = 0; i < 6; i++) {
+			Order order = Order.create(List.of(OrderItem.from(tenWonTaxable, 1)), kstClock("2026-11-27T10:00:00"));
+			order.ship(kstClock("2026-11-27T15:00:00"));
+			order.deliver(kstClock("2026-11-28T12:00:00"));
+			if (i == 0) {
+				order.refund(kstClock("2026-11-29T10:00:00"));
+			}
+			orderRepository.save(order);
+		}
+
+		// 11/28: 주문 단위 합 54원 / 6원 (일 합계 60/11 → 55원 / 5원이 아님)
+		mockMvc.perform(get("/api/settlements/daily").param("date", "2026-11-28"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.recognizedOrderCount").value(6))
+			.andExpect(jsonPath("$.refundedOrderCount").value(0))
+			.andExpect(jsonPath("$.totalNetSalesAmount").value(60))
+			.andExpect(jsonPath("$.totalSupplyAmount").value(54))
+			.andExpect(jsonPath("$.totalVatAmount").value(6))
+			.andExpect(jsonPath("$.taxable.netSalesAmount").value(60))
+			.andExpect(jsonPath("$.taxable.supplyAmount").value(54))
+			.andExpect(jsonPath("$.taxable.vatAmount").value(6));
+
+		// 11/29: 1건 환불 시 주문 스냅샷과 동일한 -9원 / -1원 역분개
+		mockMvc.perform(get("/api/settlements/daily").param("date", "2026-11-29"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.recognizedOrderCount").value(0))
+			.andExpect(jsonPath("$.refundedOrderCount").value(1))
+			.andExpect(jsonPath("$.totalNetSalesAmount").value(-10))
+			.andExpect(jsonPath("$.totalSupplyAmount").value(-9))
+			.andExpect(jsonPath("$.totalVatAmount").value(-1))
+			.andExpect(jsonPath("$.taxable.netSalesAmount").value(-10))
+			.andExpect(jsonPath("$.taxable.supplyAmount").value(-9))
+			.andExpect(jsonPath("$.taxable.vatAmount").value(-1));
+	}
+
+	@Test
 	@DisplayName("date 파라미터가 누락되면 400 Bad Request와 ErrorResponse를 반환한다")
 	void missingDateParamReturns400() throws Exception {
 		mockMvc.perform(get("/api/settlements/daily"))

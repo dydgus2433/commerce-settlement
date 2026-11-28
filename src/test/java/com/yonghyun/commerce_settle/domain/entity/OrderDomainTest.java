@@ -21,22 +21,28 @@ class OrderDomainTest {
 	);
 
 	@Test
-	@DisplayName("단일 주문상품으로 주문을 생성하면 총액이 계산되고 상태는 PAID가 된다")
+	@DisplayName("단일 과세 주문상품으로 주문을 생성하면 총액과 주문 단위 공급가액·부가세 스냅샷이 계산되고 상태는 PAID가 된다")
 	void createOrderWithSingleItem() {
 		Product coffee = new Product("원두커피", 15_000L, TaxType.TAXABLE);
 		OrderItem item = OrderItem.from(coffee, 3);
 
 		Order order = Order.create(List.of(item), CLOCK);
 
+		// 과세 45,000원 → vat = round(45000/11 = 4090.90...) = 4,091원, supply = 40,909원
 		assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
 		assertThat(order.getTotalAmount()).isEqualTo(45_000L);
+		assertThat(order.getTaxableAmount()).isEqualTo(45_000L);
+		assertThat(order.getTaxableSupplyAmount()).isEqualTo(40_909L);
+		assertThat(order.getTaxableVatAmount()).isEqualTo(4_091L);
+		assertThat(order.getTaxFreeAmount()).isZero();
+		assertThat(order.getTaxableSupplyAmount() + order.getTaxableVatAmount()).isEqualTo(order.getTaxableAmount());
 		assertThat(order.getOrderedAt()).isNotNull();
 		assertThat(order.getItems()).hasSize(1);
 		assertThat(order.getItems().getFirst().getLineAmount()).isEqualTo(45_000L);
 	}
 
 	@Test
-	@DisplayName("과세·면세 복수 주문상품으로 주문을 생성하면 각 항목의 합계가 총액이 된다")
+	@DisplayName("과세·면세 복수 주문상품으로 주문을 생성하면 과세 부분만 부가세가 계산되고 면세는 부가세 0원으로 스냅샷된다")
 	void createOrderWithMultipleMixedTaxItems() {
 		Product keyboard = new Product("기계식 키보드", 120_000L, TaxType.TAXABLE);
 		Product apple = new Product("제주 사과 3kg", 25_000L, TaxType.TAX_FREE);
@@ -46,8 +52,16 @@ class OrderDomainTest {
 			OrderItem.from(apple, 2)
 		), CLOCK);
 
+		// 과세 120,000원 → vat = round(120000/11 = 10909.09...) = 10,909원, supply = 109,091원
+		// 면세 50,000원 → vat = 0원
 		assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
 		assertThat(order.getTotalAmount()).isEqualTo(170_000L);
+		assertThat(order.getTaxableAmount()).isEqualTo(120_000L);
+		assertThat(order.getTaxableSupplyAmount()).isEqualTo(109_091L);
+		assertThat(order.getTaxableVatAmount()).isEqualTo(10_909L);
+		assertThat(order.getTaxFreeAmount()).isEqualTo(50_000L);
+		assertThat(order.getTaxableSupplyAmount() + order.getTaxableVatAmount()).isEqualTo(order.getTaxableAmount());
+		assertThat(order.getTaxableAmount() + order.getTaxFreeAmount()).isEqualTo(order.getTotalAmount());
 		assertThat(order.getItems())
 			.extracting(OrderItem::getProductName, OrderItem::getUnitPrice, OrderItem::getTaxType, OrderItem::getQuantity)
 			.containsExactly(
@@ -57,7 +71,41 @@ class OrderDomainTest {
 	}
 
 	@Test
-	@DisplayName("원본 상품의 이름·가격·과세구분이 변경되어도 기존 주문의 스냅샷과 총액은 유지된다")
+	@DisplayName("면세 상품만 포함된 주문은 과세 금액과 부가세가 모두 0원이다")
+	void createTaxFreeOnlyOrderHasZeroVat() {
+		Product book = new Product("도메인 주도 설계", 32_000L, TaxType.TAX_FREE);
+
+		Order order = Order.create(List.of(OrderItem.from(book, 2)), CLOCK);
+
+		assertThat(order.getTotalAmount()).isEqualTo(64_000L);
+		assertThat(order.getTaxableAmount()).isZero();
+		assertThat(order.getTaxableSupplyAmount()).isZero();
+		assertThat(order.getTaxableVatAmount()).isZero();
+		assertThat(order.getTaxFreeAmount()).isEqualTo(64_000L);
+		assertThat(order.hasTaxableAmount()).isFalse();
+		assertThat(order.hasTaxFreeAmount()).isTrue();
+	}
+
+	@Test
+	@DisplayName("한 주문 안에 과세 품목이 여러 개 있으면 품목별이 아니라 주문 과세 합계에 대해 부가세를 1회 계산한다")
+	void multipleTaxableItemsInSingleOrderCalculateVatOnOrderTaxableSum() {
+		Product candyA = new Product("사탕A", 5L, TaxType.TAXABLE);
+		Product candyB = new Product("사탕B", 5L, TaxType.TAXABLE);
+
+		// 품목별 계산이었다면 각 5원/11 = 0원 → 합 0원이 되지만, 주문 과세 합계 10원 기준으로는 vat 1원, supply 9원
+		Order order = Order.create(List.of(
+			OrderItem.from(candyA, 1),
+			OrderItem.from(candyB, 1)
+		), CLOCK);
+
+		assertThat(order.getTaxableAmount()).isEqualTo(10L);
+		assertThat(order.getTaxableSupplyAmount()).isEqualTo(9L);
+		assertThat(order.getTaxableVatAmount()).isEqualTo(1L);
+		assertThat(order.getTaxableSupplyAmount() + order.getTaxableVatAmount()).isEqualTo(order.getTaxableAmount());
+	}
+
+	@Test
+	@DisplayName("원본 상품의 이름·가격·과세구분이 변경되어도 기존 주문의 스냅샷과 과세·부가세·총액은 유지된다")
 	void orderItemSnapshotRemainsImmutableAfterProductChanges() {
 		Product product = new Product("유기농 우유", 4_500L, TaxType.TAX_FREE);
 		Order order = Order.create(List.of(OrderItem.from(product, 2)), CLOCK);
@@ -71,6 +119,10 @@ class OrderDomainTest {
 		assertThat(snapshot.getUnitPrice()).isEqualTo(4_500L);
 		assertThat(snapshot.getTaxType()).isEqualTo(TaxType.TAX_FREE);
 		assertThat(order.getTotalAmount()).isEqualTo(9_000L);
+		assertThat(order.getTaxFreeAmount()).isEqualTo(9_000L);
+		assertThat(order.getTaxableAmount()).isZero();
+		assertThat(order.getTaxableSupplyAmount()).isZero();
+		assertThat(order.getTaxableVatAmount()).isZero();
 	}
 
 	@Test

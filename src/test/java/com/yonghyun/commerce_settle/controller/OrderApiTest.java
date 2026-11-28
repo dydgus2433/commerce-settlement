@@ -69,6 +69,11 @@ class OrderApiTest {
 			.andExpect(jsonPath("$.id", notNullValue()))
 			.andExpect(jsonPath("$.status").value("PAID"))
 			.andExpect(jsonPath("$.totalAmount").value(145_000))
+			// 과세 89,000원 → vat = round(89000/11 = 8090.90...) = 8,091원, supply = 80,909원 / 면세 56,000원
+			.andExpect(jsonPath("$.taxableAmount").value(89_000))
+			.andExpect(jsonPath("$.taxableSupplyAmount").value(80_909))
+			.andExpect(jsonPath("$.taxableVatAmount").value(8_091))
+			.andExpect(jsonPath("$.taxFreeAmount").value(56_000))
 			.andExpect(jsonPath("$.orderedAt", notNullValue()))
 			.andExpect(jsonPath("$.items", hasSize(2)))
 			.andExpect(jsonPath("$.items[0].productName").value("무선 키보드"))
@@ -96,6 +101,10 @@ class OrderApiTest {
 			.andExpect(jsonPath("$.id").value(orderId))
 			.andExpect(jsonPath("$.status").value("PAID"))
 			.andExpect(jsonPath("$.totalAmount").value(145_000))
+			.andExpect(jsonPath("$.taxableAmount").value(89_000))
+			.andExpect(jsonPath("$.taxableSupplyAmount").value(80_909))
+			.andExpect(jsonPath("$.taxableVatAmount").value(8_091))
+			.andExpect(jsonPath("$.taxFreeAmount").value(56_000))
 			.andExpect(jsonPath("$.items[0].productName").value("무선 키보드"))
 			.andExpect(jsonPath("$.items[0].unitPrice").value(89_000));
 	}

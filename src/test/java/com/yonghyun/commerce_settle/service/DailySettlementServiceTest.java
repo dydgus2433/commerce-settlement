@@ -157,6 +157,41 @@ class DailySettlementServiceTest {
 		assertThat(yesterdaySettlement.totalVatAmount()).isEqualTo(3_000L);
 	}
 
+	@Test
+	@DisplayName("DB 영속화된 과세 10원 주문 6건은 주문 단위 스냅샷 합(공급 54원, 부가세 6원)으로 집계되고 다른 날 환불 시 동일 스냅샷(-9원, -1원)이 역분개된다")
+	void aggregateSumsPersistedPerOrderVatSnapshotsAndReversesExactSnapshotOnRefund() {
+		Product tenWonTaxable = productRepository.save(new Product("10원 과세 상품", 10L, TaxType.TAXABLE));
+
+		for (int i = 0; i < 6; i++) {
+			Order order = Order.create(List.of(OrderItem.from(tenWonTaxable, 1)), kstClock("2026-11-27T10:00:00"));
+			order.ship(kstClock("2026-11-27T15:00:00"));
+			order.deliver(kstClock("2026-11-28T12:00:00"));
+			if (i == 0) {
+				order.refund(kstClock("2026-11-30T09:00:00"));
+			}
+			orderRepository.save(order);
+		}
+
+		DailySettlement nov28 = dailySettlementService.aggregate(LocalDate.of(2026, 11, 28));
+		DailySettlement nov30 = dailySettlementService.aggregate(LocalDate.of(2026, 11, 30));
+
+		// 주문 단위 스냅샷 합: 6건 × (공급 9원, 부가세 1원) = 공급 54원, 부가세 6원 (일 합계 60/11 → 55/5가 아님)
+		assertThat(nov28.recognizedOrderCount()).isEqualTo(6);
+		assertThat(nov28.taxable().netSalesAmount()).isEqualTo(60L);
+		assertThat(nov28.taxable().supplyAmount()).isEqualTo(54L);
+		assertThat(nov28.taxable().vatAmount()).isEqualTo(6L);
+		assertThat(nov28.totalSupplyAmount()).isEqualTo(54L);
+		assertThat(nov28.totalVatAmount()).isEqualTo(6L);
+
+		// 11/30 환불 역분개: 주문 스냅샷과 정확히 동일한 -9원 / -1원
+		assertThat(nov30.refundedOrderCount()).isEqualTo(1);
+		assertThat(nov30.taxable().netSalesAmount()).isEqualTo(-10L);
+		assertThat(nov30.taxable().supplyAmount()).isEqualTo(-9L);
+		assertThat(nov30.taxable().vatAmount()).isEqualTo(-1L);
+		assertThat(nov30.totalSupplyAmount()).isEqualTo(-9L);
+		assertThat(nov30.totalVatAmount()).isEqualTo(-1L);
+	}
+
 	private static Clock kstClock(String localDateTimeIso) {
 		Instant instant = LocalDateTime.parse(localDateTimeIso).atZone(KST).toInstant();
 		return Clock.fixed(instant, KST);
