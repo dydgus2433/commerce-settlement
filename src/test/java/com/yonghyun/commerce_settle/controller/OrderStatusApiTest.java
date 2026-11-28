@@ -118,6 +118,59 @@ class OrderStatusApiTest {
 		mockMvc.perform(post("/api/orders/{id}/cancel", 999_999L))
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+		mockMvc.perform(post("/api/orders/{id}/refund", 999_999L))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("NOT_FOUND"));
+	}
+
+	@Test
+	@DisplayName("DELIVERED 주문을 환불하면 REFUNDED와 refundedAt이 반환되고 deliveredAt은 유지된다")
+	void refundFromDelivered() throws Exception {
+		long orderId = createPaidOrder();
+		mockMvc.perform(post("/api/orders/{id}/ship", orderId))
+			.andExpect(status().isOk());
+		mockMvc.perform(post("/api/orders/{id}/deliver", orderId))
+			.andExpect(status().isOk());
+
+		mockMvc.perform(post("/api/orders/{id}/refund", orderId))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("REFUNDED"))
+			.andExpect(jsonPath("$.deliveredAt", notNullValue()))
+			.andExpect(jsonPath("$.refundedAt", notNullValue()))
+			.andExpect(jsonPath("$.canceledAt", nullValue()));
+
+		// 환불된 주문은 다시 환불/취소/배송 불가 (409)
+		mockMvc.perform(post("/api/orders/{id}/refund", orderId))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ILLEGAL_STATUS_TRANSITION"));
+		mockMvc.perform(post("/api/orders/{id}/cancel", orderId))
+			.andExpect(status().isConflict());
+		mockMvc.perform(post("/api/orders/{id}/ship", orderId))
+			.andExpect(status().isConflict());
+	}
+
+	@Test
+	@DisplayName("PAID·SHIPPING·CANCELED 상태에서 환불 요청 시 409 Conflict를 반환한다")
+	void refundBeforeDeliveredReturns409() throws Exception {
+		long paidOrderId = createPaidOrder();
+		mockMvc.perform(post("/api/orders/{id}/refund", paidOrderId))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ILLEGAL_STATUS_TRANSITION"))
+			.andExpect(jsonPath("$.message", containsString("PAID")))
+			.andExpect(jsonPath("$.message", containsString("REFUNDED")));
+
+		mockMvc.perform(post("/api/orders/{id}/ship", paidOrderId))
+			.andExpect(status().isOk());
+		mockMvc.perform(post("/api/orders/{id}/refund", paidOrderId))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ILLEGAL_STATUS_TRANSITION"));
+
+		mockMvc.perform(post("/api/orders/{id}/cancel", paidOrderId))
+			.andExpect(status().isOk());
+		mockMvc.perform(post("/api/orders/{id}/refund", paidOrderId))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ILLEGAL_STATUS_TRANSITION"));
 	}
 
 	@Test

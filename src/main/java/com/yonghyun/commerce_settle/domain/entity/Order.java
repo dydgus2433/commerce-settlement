@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
@@ -22,7 +23,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "orders")
+@Table(
+	name = "orders",
+	indexes = {
+		@Index(name = "idx_orders_delivered_at", columnList = "delivered_at"),
+		@Index(name = "idx_orders_refunded_at", columnList = "refunded_at")
+	}
+)
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Order {
@@ -43,9 +50,13 @@ public class Order {
 
 	private LocalDateTime shippedAt;
 
+	@Column(name = "delivered_at")
 	private LocalDateTime deliveredAt;
 
 	private LocalDateTime canceledAt;
+
+	@Column(name = "refunded_at")
+	private LocalDateTime refundedAt;
 
 	@OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
 	@OrderBy("id asc")
@@ -95,6 +106,13 @@ public class Order {
 		status.assertCanTransitionTo(OrderStatus.CANCELED);
 		this.status = OrderStatus.CANCELED;
 		this.canceledAt = LocalDateTime.now(clock);
+	}
+
+	public void refund(Clock clock) {
+		Objects.requireNonNull(clock, "clock must not be null");
+		status.assertCanTransitionTo(OrderStatus.REFUNDED);
+		this.status = OrderStatus.REFUNDED;
+		this.refundedAt = LocalDateTime.now(clock);
 	}
 
 	public List<OrderItem> getItems() {
