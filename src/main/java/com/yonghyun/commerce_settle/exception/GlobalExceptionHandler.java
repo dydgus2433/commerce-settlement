@@ -1,5 +1,6 @@
 package com.yonghyun.commerce_settle.exception;
 
+import com.yonghyun.commerce_settle.domain.entity.IllegalOrderStatusTransitionException;
 import com.yonghyun.commerce_settle.dto.ErrorResponse;
 import com.yonghyun.commerce_settle.dto.ErrorResponse.FieldErrorDetail;
 import java.util.List;
@@ -54,5 +55,13 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<ErrorResponse> handleResourceNotFound(ResourceNotFoundException ex) {
 		return ResponseEntity.status(HttpStatus.NOT_FOUND)
 			.body(ErrorResponse.of("NOT_FOUND", ex.getMessage()));
+	}
+
+	@ExceptionHandler(IllegalOrderStatusTransitionException.class)
+	public ResponseEntity<ErrorResponse> handleIllegalOrderStatusTransition(
+		IllegalOrderStatusTransitionException ex
+	) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+			.body(ErrorResponse.of("ILLEGAL_STATUS_TRANSITION", ex.getMessage()));
 	}
 }

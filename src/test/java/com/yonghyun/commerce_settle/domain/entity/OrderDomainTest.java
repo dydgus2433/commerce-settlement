@@ -3,6 +3,9 @@ package com.yonghyun.commerce_settle.domain.entity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,13 +15,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class OrderDomainTest {
 
+	private static final Clock CLOCK = Clock.fixed(
+		Instant.parse("2026-11-28T00:00:00Z"),
+		ZoneId.of("Asia/Seoul")
+	);
+
 	@Test
 	@DisplayName("단일 주문상품으로 주문을 생성하면 총액이 계산되고 상태는 PAID가 된다")
 	void createOrderWithSingleItem() {
 		Product coffee = new Product("원두커피", 15_000L, TaxType.TAXABLE);
 		OrderItem item = OrderItem.from(coffee, 3);
 
-		Order order = Order.create(List.of(item));
+		Order order = Order.create(List.of(item), CLOCK);
 
 		assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
 		assertThat(order.getTotalAmount()).isEqualTo(45_000L);
@@ -36,7 +44,7 @@ class OrderDomainTest {
 		Order order = Order.create(List.of(
 			OrderItem.from(keyboard, 1),
 			OrderItem.from(apple, 2)
-		));
+		), CLOCK);
 
 		assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
 		assertThat(order.getTotalAmount()).isEqualTo(170_000L);
@@ -52,7 +60,7 @@ class OrderDomainTest {
 	@DisplayName("원본 상품의 이름·가격·과세구분이 변경되어도 기존 주문의 스냅샷과 총액은 유지된다")
 	void orderItemSnapshotRemainsImmutableAfterProductChanges() {
 		Product product = new Product("유기농 우유", 4_500L, TaxType.TAX_FREE);
-		Order order = Order.create(List.of(OrderItem.from(product, 2)));
+		Order order = Order.create(List.of(OrderItem.from(product, 2)), CLOCK);
 
 		product.changeName("프리미엄 유기농 우유");
 		product.changePrice(6_000L);
@@ -69,7 +77,7 @@ class OrderDomainTest {
 	@DisplayName("주문의 주문상품 목록은 외부에서 수정할 수 없다")
 	void orderItemsListIsUnmodifiable() {
 		Product product = new Product("텀블러", 18_000L, TaxType.TAXABLE);
-		Order order = Order.create(List.of(OrderItem.from(product, 1)));
+		Order order = Order.create(List.of(OrderItem.from(product, 1)), CLOCK);
 
 		assertThatThrownBy(() -> order.getItems().add(OrderItem.from(product, 1)))
 			.isInstanceOf(UnsupportedOperationException.class);
@@ -78,9 +86,9 @@ class OrderDomainTest {
 	@Test
 	@DisplayName("주문상품이 비어 있거나 null이면 주문 생성에 실패한다")
 	void createOrderFailsWhenItemsEmptyOrNull() {
-		assertThatThrownBy(() -> Order.create(List.of()))
+		assertThatThrownBy(() -> Order.create(List.of(), CLOCK))
 			.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> Order.create(null))
+		assertThatThrownBy(() -> Order.create(null, CLOCK))
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 

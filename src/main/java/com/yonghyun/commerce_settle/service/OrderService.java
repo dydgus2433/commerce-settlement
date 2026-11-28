@@ -9,6 +9,7 @@ import com.yonghyun.commerce_settle.dto.CreateOrderItemRequest;
 import com.yonghyun.commerce_settle.dto.CreateOrderRequest;
 import com.yonghyun.commerce_settle.dto.OrderResponse;
 import com.yonghyun.commerce_settle.exception.ResourceNotFoundException;
+import java.time.Clock;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ public class OrderService {
 
 	private final OrderRepository orderRepository;
 	private final ProductRepository productRepository;
+	private final Clock clock;
 
 	@Transactional
 	public OrderResponse createOrder(CreateOrderRequest request) {
@@ -47,14 +49,13 @@ public class OrderService {
 			.map(itemRequest -> OrderItem.from(productMap.get(itemRequest.productId()), itemRequest.quantity()))
 			.toList();
 
-		Order order = Order.create(orderItems);
+		Order order = Order.create(orderItems, clock);
 		Order saved = orderRepository.save(order);
 		return OrderResponse.from(saved);
 	}
 
 	public OrderResponse getOrder(Long id) {
-		Order order = orderRepository.findByIdWithItems(id)
-			.orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다. id=" + id));
+		Order order = findOrderOrThrow(id);
 		return OrderResponse.from(order);
 	}
 
@@ -62,5 +63,31 @@ public class OrderService {
 		return orderRepository.findAllWithItems().stream()
 			.map(OrderResponse::from)
 			.toList();
+	}
+
+	@Transactional
+	public OrderResponse shipOrder(Long id) {
+		Order order = findOrderOrThrow(id);
+		order.ship(clock);
+		return OrderResponse.from(order);
+	}
+
+	@Transactional
+	public OrderResponse deliverOrder(Long id) {
+		Order order = findOrderOrThrow(id);
+		order.deliver(clock);
+		return OrderResponse.from(order);
+	}
+
+	@Transactional
+	public OrderResponse cancelOrder(Long id) {
+		Order order = findOrderOrThrow(id);
+		order.cancel(clock);
+		return OrderResponse.from(order);
+	}
+
+	private Order findOrderOrThrow(Long id) {
+		return orderRepository.findByIdWithItems(id)
+			.orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다. id=" + id));
 	}
 }
