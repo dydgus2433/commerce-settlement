@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.yonghyun.commerce_settle.config.CacheConfig;
 import com.yonghyun.commerce_settle.config.TimeConfig;
 import com.yonghyun.commerce_settle.domain.entity.Order;
 import com.yonghyun.commerce_settle.domain.entity.OrderItem;
@@ -29,6 +30,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -60,8 +63,15 @@ class SettlementApiTest {
 	@Autowired
 	private Clock clock;
 
+	@Autowired
+	private CacheManager cacheManager;
+
 	@BeforeEach
 	void setUp() {
+		Cache cache = cacheManager.getCache(CacheConfig.DAILY_SETTLEMENT_CACHE);
+		if (cache != null) {
+			cache.clear();
+		}
 		dailySettlementRecordRepository.deleteAll();
 		orderRepository.deleteAll();
 		productRepository.deleteAll();

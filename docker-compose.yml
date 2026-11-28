@@ -1,14 +1,31 @@
-# Portfolio demo: run the app container locally or on a single EC2 host.
+# Portfolio demo: run the app container with Redis locally or on a single EC2 host.
 # Does not create AWS resources. See docs/DEPLOY_AWS.md.
 
 services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
   app:
     build: .
     image: commerce-settle:local
+    depends_on:
+      redis:
+        condition: service_healthy
     ports:
       - "8080:8080"
     environment:
-      # H2 in-memory (default app config). Override when adding Redis/external DB.
+      # H2 in-memory + Redis cache (redis 프로필 활성화)
       SPRING_APPLICATION_NAME: commerce-settle
+      SPRING_PROFILES_ACTIVE: redis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
       SETTLEMENT_BATCH_SCHEDULE_ENABLED: "true"
     restart: unless-stopped

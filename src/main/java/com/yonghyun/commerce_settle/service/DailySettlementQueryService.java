@@ -1,5 +1,6 @@
 package com.yonghyun.commerce_settle.service;
 
+import com.yonghyun.commerce_settle.config.CacheConfig;
 import com.yonghyun.commerce_settle.config.TimeConfig;
 import com.yonghyun.commerce_settle.domain.entity.DailySettlementRecord;
 import com.yonghyun.commerce_settle.domain.entity.TaxType;
@@ -7,6 +8,7 @@ import com.yonghyun.commerce_settle.domain.repository.DailySettlementRecordRepos
 import com.yonghyun.commerce_settle.domain.settlement.DailySettlement;
 import com.yonghyun.commerce_settle.dto.DailySettlementResponse;
 import com.yonghyun.commerce_settle.exception.ResourceNotFoundException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
@@ -14,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 이미 집계 완료된 정산 결과 테이블을 읽어 반환한다. 배치가 아직 실행되지 않았거나 실패해
  * 집계 결과가 없는 날짜는 {@link ResourceNotFoundException}(404 Not Found)을 던져
  * "실제 매출 0원(집계 완료)"과 "미집계"를 명확히 구분한다.
+ *
+ * <p>마감된 과거 날짜({@code settlementDate < today(Asia/Seoul)})만 {@code settlement:daily:{date}}
+ * 키로 캐시하며, 오늘·미래 날짜와 미집계(404 예외) 응답은 캐시하지 않는다.
  */
 @Service
 @RequiredArgsConstructor
@@ -31,7 +37,22 @@ import org.springframework.transaction.annotation.Transactional;
 public class DailySettlementQueryService {
 
 	private final DailySettlementRecordRepository dailySettlementRecordRepository;
+	private final Clock clock;
 
+	/**
+	 * 마감된 과거 날짜({@code settlementDate < today(Asia/Seoul)})인지 판별한다.
+	 * 오늘 및 미래 날짜는 아직 매출·환불이 확정되지 않았으므로 캐시 대상에서 제외한다.
+	 */
+	public boolean isCacheableDate(LocalDate settlementDate) {
+		return settlementDate != null && settlementDate.isBefore(LocalDate.now(clock));
+	}
+
+	@Cacheable(
+		cacheNames = CacheConfig.DAILY_SETTLEMENT_CACHE,
+		key = "#settlementDate.toString()",
+		condition = "#root.target.isCacheableDate(#settlementDate)",
+		unless = "#result == null"
+	)
 	public DailySettlementResponse getDailySettlement(LocalDate settlementDate) {
 		Objects.requireNonNull(settlementDate, "정산 기준일은 필수입니다.");
 

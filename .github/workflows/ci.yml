@@ -8,18 +8,16 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Future Redis (stage 5): uncomment when tests need a Redis instance.
-    # Prefer Testcontainers in tests when Redis is added; this service is a fallback.
-    # services:
-    #   redis:
-    #     image: redis:7-alpine
-    #     ports:
-    #       - 6379:6379
-    #     options: >-
-    #       --health-cmd "redis-cli ping"
-    #       --health-interval 10s
-    #       --health-timeout 5s
-    #       --health-retries 5
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,6 +33,10 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run tests
+        env:
+          REDIS_INTEGRATION_TEST: "true"
+          REDIS_HOST: localhost
+          REDIS_PORT: "6379"
         run: ./gradlew test --no-daemon
 
       - name: Upload test reports on failure
