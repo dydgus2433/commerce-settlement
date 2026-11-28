@@ -11,10 +11,12 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -39,11 +41,18 @@ public class Order {
 	@Column(nullable = false, updatable = false)
 	private LocalDateTime orderedAt;
 
+	private LocalDateTime shippedAt;
+
+	private LocalDateTime deliveredAt;
+
+	private LocalDateTime canceledAt;
+
 	@OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
 	@OrderBy("id asc")
 	private List<OrderItem> items = new ArrayList<>();
 
-	private Order(List<OrderItem> orderItems) {
+	private Order(List<OrderItem> orderItems, Clock clock) {
+		Objects.requireNonNull(clock, "clock must not be null");
 		if (orderItems == null || orderItems.isEmpty()) {
 			throw new IllegalArgumentException("주문에는 최소 1개 이상의 주문상품이 포함되어야 합니다.");
 		}
@@ -60,11 +69,32 @@ public class Order {
 
 		this.status = OrderStatus.PAID;
 		this.totalAmount = sum;
-		this.orderedAt = LocalDateTime.now();
+		this.orderedAt = LocalDateTime.now(clock);
 	}
 
-	public static Order create(List<OrderItem> orderItems) {
-		return new Order(orderItems);
+	public static Order create(List<OrderItem> orderItems, Clock clock) {
+		return new Order(orderItems, clock);
+	}
+
+	public void ship(Clock clock) {
+		Objects.requireNonNull(clock, "clock must not be null");
+		status.assertCanTransitionTo(OrderStatus.SHIPPING);
+		this.status = OrderStatus.SHIPPING;
+		this.shippedAt = LocalDateTime.now(clock);
+	}
+
+	public void deliver(Clock clock) {
+		Objects.requireNonNull(clock, "clock must not be null");
+		status.assertCanTransitionTo(OrderStatus.DELIVERED);
+		this.status = OrderStatus.DELIVERED;
+		this.deliveredAt = LocalDateTime.now(clock);
+	}
+
+	public void cancel(Clock clock) {
+		Objects.requireNonNull(clock, "clock must not be null");
+		status.assertCanTransitionTo(OrderStatus.CANCELED);
+		this.status = OrderStatus.CANCELED;
+		this.canceledAt = LocalDateTime.now(clock);
 	}
 
 	public List<OrderItem> getItems() {

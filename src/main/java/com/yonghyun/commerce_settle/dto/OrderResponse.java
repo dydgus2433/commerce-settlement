@@ -10,6 +10,9 @@ public record OrderResponse(
 	OrderStatus status,
 	long totalAmount,
 	LocalDateTime orderedAt,
+	LocalDateTime shippedAt,
+	LocalDateTime deliveredAt,
+	LocalDateTime canceledAt,
 	List<OrderItemResponse> items
 ) {
 
@@ -22,6 +25,9 @@ public record OrderResponse(
 			order.getStatus(),
 			order.getTotalAmount(),
 			order.getOrderedAt(),
+			order.getShippedAt(),
+			order.getDeliveredAt(),
+			order.getCanceledAt(),
 			itemResponses
 		);
 	}

@@ -8,6 +8,9 @@ import com.yonghyun.commerce_settle.domain.entity.OrderStatus;
 import com.yonghyun.commerce_settle.domain.entity.Product;
 import com.yonghyun.commerce_settle.domain.entity.TaxType;
 import jakarta.persistence.EntityManager;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,11 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 
 @DataJpaTest
 class OrderRepositoryTest {
+
+	private static final Clock CLOCK = Clock.fixed(
+		Instant.parse("2026-11-28T00:00:00Z"),
+		ZoneId.of("Asia/Seoul")
+	);
 
 	@Autowired
 	private ProductRepository productRepository;
@@ -51,7 +59,7 @@ class OrderRepositoryTest {
 		Order order = Order.create(List.of(
 			OrderItem.from(book, 1),
 			OrderItem.from(mug, 2)
-		));
+		), CLOCK);
 		Order savedOrder = orderRepository.save(order);
 		entityManager.flush();
 		entityManager.clear();
@@ -88,10 +96,10 @@ class OrderRepositoryTest {
 		Order order1 = orderRepository.save(Order.create(List.of(
 			OrderItem.from(p1, 1),
 			OrderItem.from(p2, 2)
-		)));
+		), CLOCK));
 		Order order2 = orderRepository.save(Order.create(List.of(
 			OrderItem.from(p1, 3)
-		)));
+		), CLOCK));
 		entityManager.flush();
 		entityManager.clear();
 
