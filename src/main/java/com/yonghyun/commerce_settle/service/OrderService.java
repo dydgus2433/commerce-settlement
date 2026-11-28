@@ -86,6 +86,13 @@ public class OrderService {
 		return OrderResponse.from(order);
 	}
 
+	@Transactional
+	public OrderResponse refundOrder(Long id) {
+		Order order = findOrderOrThrow(id);
+		order.refund(clock);
+		return OrderResponse.from(order);
+	}
+
 	private Order findOrderOrThrow(Long id) {
 		return orderRepository.findByIdWithItems(id)
 			.orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다. id=" + id));

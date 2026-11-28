@@ -13,6 +13,7 @@ public record OrderResponse(
 	LocalDateTime shippedAt,
 	LocalDateTime deliveredAt,
 	LocalDateTime canceledAt,
+	LocalDateTime refundedAt,
 	List<OrderItemResponse> items
 ) {
 
@@ -28,6 +29,7 @@ public record OrderResponse(
 			order.getShippedAt(),
 			order.getDeliveredAt(),
 			order.getCanceledAt(),
+			order.getRefundedAt(),
 			itemResponses
 		);
 	}

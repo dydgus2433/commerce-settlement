@@ -81,6 +81,27 @@ class OrderStatusTransitionTest {
 			assertThat(order.getCanceledAt()).isEqualTo(FIXED_TIME);
 			assertThat(order.getShippedAt()).isNotNull();
 			assertThat(order.getDeliveredAt()).isNull();
+			assertThat(order.getRefundedAt()).isNull();
+		}
+
+		@Test
+		@DisplayName("DELIVERED → REFUNDED 시 deliveredAt은 유지되고 refundedAt이 기록된다")
+		void deliveredToRefunded() {
+			Order order = paidOrder();
+			Clock shipClock = Clock.fixed(Instant.parse("2026-11-28T01:00:00Z"), ZONE);
+			Clock deliverClock = Clock.fixed(Instant.parse("2026-11-29T05:00:00Z"), ZONE);
+			Clock refundClock = Clock.fixed(Instant.parse("2026-12-01T06:00:00Z"), ZONE);
+			order.ship(shipClock);
+			order.deliver(deliverClock);
+
+			order.refund(refundClock);
+
+			assertThat(order.getStatus()).isEqualTo(OrderStatus.REFUNDED);
+			assertThat(order.getDeliveredAt()).isEqualTo(LocalDateTime.ofInstant(
+				Instant.parse("2026-11-29T05:00:00Z"), ZONE));
+			assertThat(order.getRefundedAt()).isEqualTo(LocalDateTime.ofInstant(
+				Instant.parse("2026-12-01T06:00:00Z"), ZONE));
+			assertThat(order.getCanceledAt()).isNull();
 		}
 	}
 
@@ -89,7 +110,7 @@ class OrderStatusTransitionTest {
 	class ForbiddenEntityTransitions {
 
 		@ParameterizedTest(name = "현재={0} 에 ship")
-		@EnumSource(value = OrderStatus.class, names = {"SHIPPING", "DELIVERED", "CANCELED"})
+		@EnumSource(value = OrderStatus.class, names = {"SHIPPING", "DELIVERED", "CANCELED", "REFUNDED"})
 		@DisplayName("PAID가 아니면 ship 불가")
 		void cannotShipUnlessPaid(OrderStatus from) {
 			Order order = orderInStatus(from);
@@ -102,7 +123,7 @@ class OrderStatusTransitionTest {
 		}
 
 		@ParameterizedTest(name = "현재={0} 에 deliver")
-		@EnumSource(value = OrderStatus.class, names = {"PAID", "DELIVERED", "CANCELED"})
+		@EnumSource(value = OrderStatus.class, names = {"PAID", "DELIVERED", "CANCELED", "REFUNDED"})
 		@DisplayName("SHIPPING이 아니면 deliver 불가")
 		void cannotDeliverUnlessShipping(OrderStatus from) {
 			Order order = orderInStatus(from);
@@ -115,15 +136,28 @@ class OrderStatusTransitionTest {
 		}
 
 		@ParameterizedTest(name = "현재={0} 에 cancel")
-		@EnumSource(value = OrderStatus.class, names = {"DELIVERED", "CANCELED"})
-		@DisplayName("DELIVERED·CANCELED에서는 cancel 불가 (반품은 이후 단계)")
-		void cannotCancelFromTerminal(OrderStatus from) {
+		@EnumSource(value = OrderStatus.class, names = {"DELIVERED", "CANCELED", "REFUNDED"})
+		@DisplayName("DELIVERED·CANCELED·REFUNDED에서는 cancel 불가 (배송완료 이후는 refund 사용)")
+		void cannotCancelFromDeliveredOrTerminal(OrderStatus from) {
 			Order order = orderInStatus(from);
 
 			assertThatThrownBy(() -> order.cancel(FIXED_CLOCK))
 				.isInstanceOf(IllegalOrderStatusTransitionException.class)
 				.hasMessageContaining(from.name())
 				.hasMessageContaining(OrderStatus.CANCELED.name());
+			assertThat(order.getStatus()).isEqualTo(from);
+		}
+
+		@ParameterizedTest(name = "현재={0} 에 refund")
+		@EnumSource(value = OrderStatus.class, names = {"PAID", "SHIPPING", "CANCELED", "REFUNDED"})
+		@DisplayName("DELIVERED가 아니면 refund 불가")
+		void cannotRefundUnlessDelivered(OrderStatus from) {
+			Order order = orderInStatus(from);
+
+			assertThatThrownBy(() -> order.refund(FIXED_CLOCK))
+				.isInstanceOf(IllegalOrderStatusTransitionException.class)
+				.hasMessageContaining(from.name())
+				.hasMessageContaining(OrderStatus.REFUNDED.name());
 			assertThat(order.getStatus()).isEqualTo(from);
 		}
 	}
@@ -163,6 +197,7 @@ class OrderStatusTransitionTest {
 		assertThat(order.getShippedAt()).isNull();
 		assertThat(order.getDeliveredAt()).isNull();
 		assertThat(order.getCanceledAt()).isNull();
+		assertThat(order.getRefundedAt()).isNull();
 	}
 
 	static Stream<Arguments> allCombinations() {
@@ -171,7 +206,8 @@ class OrderStatusTransitionTest {
 			OrderStatus.PAID.name() + "->" + OrderStatus.SHIPPING.name(),
 			OrderStatus.PAID.name() + "->" + OrderStatus.CANCELED.name(),
 			OrderStatus.SHIPPING.name() + "->" + OrderStatus.DELIVERED.name(),
-			OrderStatus.SHIPPING.name() + "->" + OrderStatus.CANCELED.name()
+			OrderStatus.SHIPPING.name() + "->" + OrderStatus.CANCELED.name(),
+			OrderStatus.DELIVERED.name() + "->" + OrderStatus.REFUNDED.name()
 		);
 		return Stream.of(OrderStatus.values())
 			.flatMap(from -> Stream.of(OrderStatus.values())
@@ -199,6 +235,12 @@ class OrderStatusTransitionTest {
 			}
 			case CANCELED -> {
 				order.cancel(earlier);
+				yield order;
+			}
+			case REFUNDED -> {
+				order.ship(earlier);
+				order.deliver(earlier);
+				order.refund(earlier);
 				yield order;
 			}
 		};

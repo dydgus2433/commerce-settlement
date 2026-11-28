@@ -53,4 +53,9 @@ public class OrderController {
 	public ResponseEntity<OrderResponse> cancelOrder(@PathVariable Long id) {
 		return ResponseEntity.ok(orderService.cancelOrder(id));
 	}
+
+	@PostMapping("/{id}/refund")
+	public ResponseEntity<OrderResponse> refundOrder(@PathVariable Long id) {
+		return ResponseEntity.ok(orderService.refundOrder(id));
+	}
 }
