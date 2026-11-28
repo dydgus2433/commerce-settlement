@@ -7,7 +7,7 @@
 - [ ] 실제 AWS 배포 — 사용자 확인·계정·Secrets 준비 후에만 진행
 
 # 완료
-- [x] 5단계: Redis 캐시 (일 정산 조회 Spring Cache + Redis JSON 직렬화, `settlement:daily:{date}` 키 규칙, TTL 24h 외부화, `AFTER_COMMIT` 무효화, 오늘·미래/미집계 404 캐시 제외, `GracefulCacheErrorHandler` DB 폴백, 기본 `simple`/`redis` 프로필 분리, 테스트) (11/29)
+- [x] 5단계: Redis 캐시 (일 정산 조회 Spring Cache + Redis JSON 직렬화, `settlement:daily:{date}` 키 규칙, TTL 24h 외부화, `AFTER_COMMIT` 무효화, 오늘·미래/미집계 404 캐시 제외, `GracefulCacheErrorHandler` DB 폴백, 기본 `simple`/`redis` 프로필 분리, `docker-compose.yml` Redis 연동, CI Redis 실연동 테스트) (11/29)
 - [x] 4단계: 일 배치 매출 집계 (Spring Batch·스케줄·영속화·조회/재실행 API) (11/29, PR #5)
 - [x] 3단계: 정산 규칙 구현·테스트 및 주문 단위 부가세 스냅샷 리팩터링 (11/28~11/29, PR #3)
 - [x] 2단계: 주문 상태 변화(결제완료 → 배송중 → 배송완료, 취소), 상태 변경 API, 테스트 (11/28, PR #2)
