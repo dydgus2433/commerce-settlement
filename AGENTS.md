@@ -64,7 +64,7 @@ REDIS_INTEGRATION_TEST=true ./gradlew test
 ## 6. 함정 (코드 근거)
 - **Spring Boot 4.1 + Spring Batch 6 + Jackson 3**:
   - `spring-boot-starter-batch-jdbc`가 JDBC `JobRepository`·`JobOperator`를 자동 구성하므로 `@EnableBatchProcessing`을 붙이지 않는다 (`DailySettlementJobConfig`).
-  - Batch 6은 패키지 경로가 `org.springframework.batch.core.job.*`·`step.*`·`infrastructure.repeat.RepeatStatus`이며, `JobLauncher` 대신 `JobOperator.start(...)`를 사용한다.
+  - Batch 6은 패키지 경로가 `org.springframework.batch.core.job.*`·`org.springframework.batch.core.step.*`·`org.springframework.batch.infrastructure.repeat.RepeatStatus`이며, `JobLauncher` 대신 `JobOperator.start(...)`를 사용한다.
   - Jackson 3는 `tools.jackson.databind.json.JsonMapper`를 사용한다(`com.fasterxml.jackson` 아님, `RedisCacheConfig`).
 - **주문 단위 VAT 스냅샷 (1원 오차 방지)**:
   - 부동소수점(`double`/`float`)과 일 합계 1/11 재계산을 금지한다(과세 10원×6건 시 일 합계 55/5 vs 주문 합 54/6 차이 및 교차일 환불 누계 불일치).
@@ -75,10 +75,10 @@ REDIS_INTEGRATION_TEST=true ./gradlew test
 - **배치 멱등성·원자성·조회 경계**:
   - 동일 `targetDate` 재실행 시 `JobInstanceAlreadyCompleteException`을 피하기 위해 고유 `runId`(UUID)를 식별 파라미터로 함께 전달한다 (`DailySettlementBatchService`).
   - `daily_settlement_records`는 `(settlement_date, tax_type)` 유니크 제약과 Step 단일 트랜잭션 upsert로 과세·면세 2행 부분 커밋을 막는다.
-  - `GET /api/settlements/daily`는 주문 테이블을 스캔하지 않고 `daily_settlement_records`만 조회한다(미집계 404 vs 0원 집계 200 구분). `POST .../rerun`은 오늘·미래 날짜를 400으로 거절한다.
+  - `GET /api/settlements/daily`는 주문 테이블을 스캔하지 않고 `daily_settlement_records`만 조회한다(미집계 404 vs 0원 집계 200 구분). `POST /api/settlements/daily/{date}/rerun`은 오늘·미래 날짜를 400으로 거절한다.
 - **Redis 캐시 정합성·장애 폴백**:
-  - 키는 단일 콜론 `settlement:daily:{YYYY-MM-DD}`(`computePrefixWith(name -> name + ":")`), null 캐싱 금지, 마감된 과거일(`date < today(Asia/Seoul)`)만 캐시하고 오늘·미래·미집계 404는 제외한다.
-  - 캐시 무효화는 `DailySettlementPersistedEvent` + `@TransactionalEventListener(phase = AFTER_COMMIT)`으로 커밋 후 수행해 롤백 시 기존 캐시를 보호하고 커밋 전 stale 적재를 막는다.
+  - 키는 단일 콜론 `settlement:daily:{YYYY-MM-DD}`(`computePrefixWith(cacheName -> cacheName + ":")`), null 캐싱 금지, 마감된 과거일(`date < today(Asia/Seoul)`)만 캐시하고 오늘·미래·미집계 404는 제외한다.
+  - 캐시 무효화는 `DailySettlementPersistedEvent` + `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`으로 커밋 후 수행해 롤백 시 기존 캐시를 보호하고 커밋 전 stale 적재를 막는다.
   - `GracefulCacheErrorHandler`가 캐시 `get`/`put`/`evict`/`clear` 예외를 흡수해 DB 폴백하므로 Redis 장애가 조회·배치 실패로 전파되지 않는다.
 
 ## 7. 작업·협업·배포 규칙
